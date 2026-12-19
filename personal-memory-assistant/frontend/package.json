@@ -1,0 +1,20 @@
+{
+  "name": "personal-memory-assistant-frontend",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host 0.0.0.0",
+    "build": "vite build",
+    "preview": "vite preview --host 0.0.0.0"
+  },
+  "dependencies": {
+    "axios": "^1.13.2",
+    "vue": "3.5.48",
+    "vue-router": "5.7.5"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-vue": "6.1.2",
+    "vite": "8.4.4"
+  }
+}
