@@ -1,0 +1,12 @@
+*
+!package.json
+!package-lock.json
+!tsconfig.json
+!next.config.ts
+!public
+!public/**
+!src
+!src/**
+!scripts
+!scripts/face-models.mjs
+public/face-models

@@ -74,3 +74,57 @@ ALTER TABLE people ADD COLUMN IF NOT EXISTS photo BYTEA;
 ALTER TABLE people ADD COLUMN IF NOT EXISTS face_embedding vector(128);
 ALTER TABLE people ADD COLUMN IF NOT EXISTS face_consent_at TIMESTAMPTZ;
 ALTER TABLE people ADD COLUMN IF NOT EXISTS face_version TEXT;
+
+ALTER TABLE accounts ADD COLUMN IF NOT EXISTS verified_at TIMESTAMPTZ;
+CREATE TABLE IF NOT EXISTS email_codes (
+    address_hash BYTEA NOT NULL,
+    purpose TEXT NOT NULL CHECK (purpose IN ('verify', 'reset')),
+    code_hash BYTEA NOT NULL,
+    account_id UUID REFERENCES accounts(id) ON DELETE CASCADE,
+    expires_at TIMESTAMPTZ NOT NULL DEFAULT NOW() + INTERVAL '15 minutes',
+    PRIMARY KEY(address_hash, purpose)
+);
+
+CREATE TABLE IF NOT EXISTS request_limits (
+    bucket BYTEA PRIMARY KEY,
+    hits INTEGER NOT NULL,
+    expires_at TIMESTAMPTZ NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS audit_events (
+    occurred_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    event TEXT NOT NULL,
+    subject UUID
+);
+CREATE INDEX IF NOT EXISTS audit_events_time ON audit_events(occurred_at);
+CREATE INDEX IF NOT EXISTS account_sessions_owner ON account_sessions(account_id);
+CREATE INDEX IF NOT EXISTS assisted_user_tokens_owner ON assisted_user_tokens(assisted_user_id);
+
+-- Record changes without copying names, credentials, photos, embeddings or memories.
+CREATE OR REPLACE FUNCTION record_change() RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE
+    subject_id UUID;
+BEGIN
+    IF TG_TABLE_NAME = 'caregiver_links' THEN
+        subject_id := COALESCE(NEW.caregiver_id, OLD.caregiver_id);
+    ELSIF TG_TABLE_NAME = 'account_sessions' THEN
+        subject_id := COALESCE(NEW.account_id, OLD.account_id);
+    ELSE
+        subject_id := COALESCE(NEW.id, OLD.id);
+    END IF;
+    INSERT INTO audit_events(event, subject) VALUES (TG_TABLE_NAME || '.' || TG_OP, subject_id);
+    RETURN NULL;
+END;
+$$;
+
+DO $$
+DECLARE
+    relation_name TEXT;
+BEGIN
+    FOREACH relation_name IN ARRAY ARRAY['accounts','account_sessions','caregiver_links','people','memories']
+    LOOP
+        EXECUTE format('CREATE OR REPLACE TRIGGER audit_change AFTER INSERT OR UPDATE OR DELETE ON %I
+                        FOR EACH ROW EXECUTE FUNCTION record_change()', relation_name);
+    END LOOP;
+END;
+$$;

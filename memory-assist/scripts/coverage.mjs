@@ -40,7 +40,7 @@ try {
     export function GET(request) {
       return Response.json({ run: ${JSON.stringify(app)}, url: request.url, coverage: globalThis.__coverage__ });
     }`);
-  const env = { ...process.env, NEXT_TELEMETRY_DISABLED: "1", TEST_PORT: String(port), COVERAGE_DIR: app };
+  const env = { ...process.env, SMTP_HOST: "", REQUIRE_EMAIL_VERIFICATION: "false", APP_ORIGIN: "", NEXT_TELEMETRY_DISABLED: "1", TEST_PORT: String(port), COVERAGE_DIR: app };
   server = spawn(process.execPath, ["node_modules/next/dist/bin/next", "dev", app,
     "--hostname", "127.0.0.1", "--port", String(port)], { env, stdio: "inherit", detached: true });
   for (let attempt = 0; ; attempt++) {
@@ -61,6 +61,13 @@ try {
   for (const file of browserFiles) {
     map.merge(JSON.parse(await readFile(join(app, file), "utf8")));
   }
+  // Exercise the instrumented routes again with email verification enabled.
+  process.kill(-server.pid, "SIGTERM");
+  await once(server, "exit");
+  server = undefined;
+  const mail = spawn(process.execPath, ["scripts/release-test.mjs"], { env, stdio: "inherit" });
+  if ((await once(mail, "exit"))[0] !== 0) throw new Error("Mail tests failed");
+  map.merge(JSON.parse(await readFile(join(app, "mail.json"), "utf8")));
   const context = report.createContext({ dir: output, coverageMap: map });
   for (const type of ["text", "html", "json-summary", "lcovonly"]) reports.create(type).execute(context);
 } finally {

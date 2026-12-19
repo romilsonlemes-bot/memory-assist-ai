@@ -48,3 +48,16 @@ small { padding: .3rem .5rem; border-radius: .4rem; }
 .recognition label { display: block; margin-bottom: .75rem; }
 .recognition button { margin: .3rem .5rem .3rem 0; }
 .recognition video { width: 100%; max-height: 24rem; margin-top: .75rem; border-radius: .5rem; background: #183b38; }
+
+.preferences { margin: 1rem 0; }
+summary { cursor: pointer; font-weight: 600; padding: .6rem 0; }
+.large { font-size: 130%; }
+.contrast body, .contrast section, .contrast article, .contrast .recognition, .contrast input,
+.contrast select, .contrast textarea, .contrast small, .contrast .initial {
+  background: white; color: black; border-color: black;
+}
+.contrast header, .contrast strong, .contrast p, .contrast [role=status] { color: black; }
+.contrast button, .contrast button strong, .contrast button[aria-pressed=true] { background: black; color: white; }
+.contrast button[aria-pressed=true] { outline: 3px solid black; outline-offset: 2px; text-decoration: underline; }
+.contrast :focus-visible { outline: 4px solid #0057bb; }
+@media (forced-colors: active) { button { border: 2px solid ButtonText; } }

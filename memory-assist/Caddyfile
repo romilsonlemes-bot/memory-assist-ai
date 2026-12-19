@@ -1,0 +1,23 @@
+{$DOMAIN} {
+	header Strict-Transport-Security "max-age=31536000"
+	request_body {
+		max_size 6MB
+	}
+	@json path /api/account /api/recognition
+	request_body @json {
+		max_size 8KB
+	}
+	log {
+		output stdout
+		format filter {
+			wrap json
+			fields {
+				request delete
+				resp_headers delete
+			}
+		}
+	}
+	reverse_proxy app:3000 {
+		header_up X-Real-IP {remote_host}
+	}
+}

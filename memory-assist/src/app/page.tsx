@@ -1,11 +1,13 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import AccountForm from "./account-form";
+import { ReadingOptions } from "./accessibility";
 import Library from "./library";
 import type { Account } from "@/lib/auth";
 
 type Link = { id: string; full_name: string; can_manage: boolean };
-type Profile = { account: Account | null; links: Link[] };
+type Profile = { verificationRequired?: boolean; account: Account | null; links: Link[] };
 
 async function api(path: string, body?: Record<string, string>) {
   const response = await fetch(path, body && {
@@ -18,7 +20,6 @@ async function api(path: string, body?: Record<string, string>) {
 
 export default function Home() {
   const [profile, setProfile] = useState<Profile>();
-  const [register, setRegister] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [code, setCode] = useState("");
@@ -39,7 +40,6 @@ export default function Home() {
       const result = await api("/api/account", { action, ...fields });
       setCode(result.code ?? "");
       setProfile(await api("/api/account"));
-      setRegister(false);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Please try again.");
       if (account) setProfile(await api("/api/account").catch(() => undefined));
@@ -53,34 +53,14 @@ export default function Home() {
       <header><strong>Memory Assist</strong>
         {account && <button disabled={busy} onClick={() => run("logout")}>Sign out</button>}
       </header>
+      <ReadingOptions />
       {error && <p role="alert">{error}</p>}
       {!profile && !error && <p>Loading your account…</p>}
-      {profile && !account && <section>
-        <h1>{register ? "Create your account" : "Welcome back"}</h1>
-        <p>{register ? "Choose how you’ll use Memory Assist." : "Sign in to manage your connections and view shared memories."}</p>
-        <form key={String(register)} onSubmit={event => {
-          event.preventDefault();
-          const fields = Object.fromEntries(new FormData(event.currentTarget)) as Record<string, string>;
-          run(register ? "register" : "login", fields);
-        }}>
-          {register && <>
-            <label>Full name<input name="name" required maxLength={100} autoComplete="name" /></label>
-            <label>Account type<select name="role">
-              <option value="assisted">I use memory assistance</option>
-              <option value="caregiver">I’m a caregiver</option>
-            </select></label>
-          </>}
-          <label>Email<input name="email" type="email" required maxLength={254} autoComplete="email" /></label>
-          <label>Password {register && "(12 or more characters)"}
-            <input name="password" type="password" required minLength={register ? 12 : 1}
-              maxLength={256} autoComplete={register ? "new-password" : "current-password"} />
-          </label>
-          <button disabled={busy}>{register ? "Create account" : "Sign in"}</button>
-        </form>
-        <button className="secondary" disabled={busy} onClick={() => { setRegister(!register); setError(""); }}>
-          {register ? "Back to sign in" : "Create an account"}
-        </button>
-      </section>}
+      {profile && !account && <AccountForm verification={!!profile.verificationRequired} submit={async (action, fields) => {
+        setError("");
+        await api("/api/account", { action, ...fields });
+        if (action === "login" || action === "register") setProfile(await api("/api/account"));
+      }} />}
       {account && <>
         <h1>{account.full_name}</h1>
         <p>{caregiver ? "Caregiver" : "Assisted user"} · {account.email}</p>
@@ -124,6 +104,21 @@ export default function Home() {
             <button disabled={busy}>Grant access</button>
           </form>}
         </section>}
+        <details className="preferences">
+          <summary>Delete my account</summary>
+          <p>Deletion permanently removes this account and its connections. Assisted accounts also lose all people, photos, memories and enrolled faces. Backup copies expire separately.</p>
+          <form onSubmit={event => {
+            event.preventDefault();
+            const password = String(new FormData(event.currentTarget).get("password"));
+            if (confirm("Permanently delete your account and its data?")) {
+              event.currentTarget.reset();
+              run("deleteAccount", { password });
+            }
+          }}>
+            <label>Confirm password<input name="password" type="password" required autoComplete="current-password" /></label>
+            <button disabled={busy} className="danger">Delete permanently</button>
+          </form>
+        </details>
       </>}
     </main>
   );

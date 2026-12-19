@@ -282,3 +282,76 @@ test("enrollment rejects a group photo without storing a descriptor", async t =>
   await page.getByText("More than one face found. Use a view of just one person.").waitFor({ timeout: 60000 });
   assert.deepEqual(await (await page.request.get(base + "/api/recognition")).json(), []);
 });
+
+test("reading preferences persist and speech uses only local voices for approved memories", async t => {
+  const { owner, save, db } = await dashboard(t);
+  const { id } = await save({ action: "savePerson", name: "Sam", relationship: "Friend" });
+  await db.query(`INSERT INTO memories(person_id,content,status) VALUES
+    ($1,'Picnic','approved'),($1,'Draft','pending')`, [id]);
+  const open = await launch(t);
+  const page = await open({ width: 390, height: 844 });
+  await visible(page, "Welcome back");
+  await page.getByText("Reading options").click();
+  await click(page, "Larger text");
+  await click(page, "High contrast");
+  await page.context().addCookies([{ name: "session", value: owner.cookie.split("=")[1], url: base }]);
+  await reload(page);
+  await page.locator(".portraits button").click();
+  assert.equal(await page.locator("html.large.contrast").count(), 1);
+  await page.evaluate(() => {
+    window.spoken = [];
+    window.voices = [{ localService: false, lang: "en-US" }];
+    Object.defineProperty(window, "speechSynthesis", { configurable: true, value: {
+      getVoices: () => window.voices, speak: u => window.spoken.push(u.text),
+      cancel: () => { window.stopped = true; },
+    } });
+    window.SpeechSynthesisUtterance = class { constructor(text) { this.text = text; } };
+  });
+  await click(page, "Read memories aloud");
+  await page.getByText(/on-device English voice/).waitFor();
+  assert.deepEqual(await page.evaluate(() => window.spoken), []);
+  await page.evaluate(() => window.voices.push({ localService: true, lang: "en-US" }));
+  await click(page, "Read memories aloud");
+  await click(page, "Stop reading");
+  assert.deepEqual(await page.evaluate(() => window.spoken), ["Picnic"]);
+  assert.ok(await page.evaluate(() => window.stopped));
+});
+
+test("password recovery shows delivery errors and allows returning to sign in", async t => {
+  const open = await launch(t);
+  const page = await open({ width: 390, height: 844 });
+  await click(page, "Forgot password?");
+  await page.getByLabel("Email").fill("demo@example.org");
+  await page.route("**/api/account", route => route.fulfill({ status: 503, json: { error: "Mail offline" } }));
+  await click(page, "Send reset code");
+  await visible(page, "Mail offline");
+  await page.unroute("**/api/account");
+  await page.route("**/api/account", route => route.fulfill({ json: { ok: true } }));
+  await click(page, "Send reset code");
+  await page.getByText(/check your email for a 15-minute reset code/).waitFor();
+  await page.getByLabel("Reset code").fill("reset-code");
+  await page.getByLabel("New password").fill(randomUUID());
+  await click(page, "Update password");
+  await visible(page, "Password updated. Sign in with your new password.");
+  await click(page, "Forgot password?");
+  await click(page, "Back to sign in");
+  await visible(page, "Welcome back");
+});
+
+test("account deletion rejects the wrong password and signs out after confirmation", async t => {
+  const { register, password } = fixture(t);
+  const user = await register("assisted");
+  const open = await launch(t);
+  const page = await open({ width: 390, height: 844 });
+  await visible(page, "Welcome back");
+  await page.context().addCookies([{ name: "session", value: user.cookie.split("=")[1], url: base }]);
+  await reload(page);
+  await page.getByText("Delete my account").click();
+  page.on("dialog", dialog => dialog.accept());
+  await page.getByLabel("Confirm password").fill("wrong");
+  await click(page, "Delete permanently");
+  await visible(page, "Incorrect password.");
+  await page.getByLabel("Confirm password").fill(password);
+  await click(page, "Delete permanently");
+  await visible(page, "Welcome back");
+});

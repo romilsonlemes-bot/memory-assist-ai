@@ -21,7 +21,7 @@ docker compose up -d db
 npm run dev
 ```
 
-On first startup, PostgreSQL loads the [schema](memory-assist/database/schema.sql) and [demo data](memory-assist/database/seed.sql) into a new volume. If your volume predates face recognition, follow the [existing database instructions](memory-assist/README.md#memory-assist-api) to apply the schema.
+On first startup, PostgreSQL loads the [schema](memory-assist/database/schema.sql) and [demo data](memory-assist/database/seed.sql) into a new volume. If your volume predates email verification and audit logging, follow the [existing database instructions](memory-assist/README.md#memory-assist-api) to apply the schema.
 
 Open [the app](http://localhost:3000) or check [database health](http://localhost:3000/api/health). A successful health check returns `{"status":"healthy","database":"connected"}`.
 
@@ -84,6 +84,18 @@ Caregiver sessions must supply `assistedUserId` from their connections on both d
 Administrators issue tokens for individual assisted users. Tokens expire after 24 hours, and PostgreSQL stores only their SHA-256 hashes. Keep tokens private and use HTTPS outside localhost. Clearing the shell variable leaves the token valid until it expires or an administrator [revokes it](memory-assist/README.md#memory-assist-api).
 
 Missing, invalid, or expired credentials return `401`. For authenticated requests, the memories endpoint returns `400` when `personId` is missing and `404` when the person is unknown or belongs to another user. The health endpoint returns `503` if the database is unavailable.
+
+## Accessibility and account controls
+
+Use **Reading options** for larger text or high contrast. These preferences persist on the device when browser storage is available. Assisted users can select **Read memories aloud** on a profile with approved memories. Speech uses an installed English voice marked local by the browser. Stop playback at any time.
+
+Production requires email verification at registration and on the first sign-in of older accounts. Choose **Send verification code** and enter the emailed code. **Forgot password?** starts recovery. A successful reset revokes active sessions and API credentials. Use **Delete my account** to remove the account and its associated active data.
+
+## Production
+
+Follow the [AWS provisioning runbook](memory-assist/aws/PROVISIONING.md) and the [live validation checklist](memory-assist/aws/LIVE-VALIDATION.md) for each release.
+
+See the [AWS deployment and operations guide](memory-assist/aws/README.md) for CloudFormation, Secrets Manager, private PostgreSQL, HTTPS, deployment controls, monitoring, encrypted backups and recovery. The single-host configuration needs AWS and DNS setup. The repository does not publish releases on push.
 
 ## Tests
 

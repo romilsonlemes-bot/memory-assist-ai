@@ -107,7 +107,7 @@ async function mutate(db: PoolClient, owner: string, form: FormData, photo: Buff
 export async function POST(request: NextRequest) {
   const origin = request.headers.get("origin");
   if (request.headers.get("X-Memory-Assist") !== "manage" ||
-      (origin && origin !== `${request.nextUrl.protocol}//${request.headers.get("host")}`))
+      (origin && origin !== (process.env.APP_ORIGIN || `${request.nextUrl.protocol}//${request.headers.get("host")}`)))
     return failure("Expected a same-origin request.", 403);
   const access = await manager(request);
   if (access instanceof Response) return access;

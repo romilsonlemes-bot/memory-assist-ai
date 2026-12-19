@@ -1,0 +1,223 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: Memory Assist single host with private PostgreSQL, HTTPS and encrypted backups
+Parameters:
+  Vpc:
+    Type: AWS::EC2::VPC::Id
+  PublicSubnet:
+    Type: AWS::EC2::Subnet::Id
+    Description: Public IPv4 subnet with outbound internet and automatic public address assignment
+  Domain:
+    Type: String
+    AllowedPattern: '[a-z0-9][a-z0-9.-]+[a-z0-9]'
+  SecretArn:
+    Type: String
+    AllowedPattern: 'arn:[a-z-]+:secretsmanager:[a-z0-9-]+:[0-9]+:secret:[a-zA-Z0-9_/-]+'
+    Description: Existing Secrets Manager JSON configuration in this region
+  AlertEmail:
+    Type: String
+  Repository:
+    Type: String
+    Default: romilsonlemes-bot/memory-assist-ai
+    AllowedPattern: '[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+'
+  Image:
+    Type: AWS::SSM::Parameter::Value<AWS::EC2::Image::Id>
+    Default: /aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-x86_64
+Resources:
+  Storage:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault: { SSEAlgorithm: AES256 }
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      VersioningConfiguration: { Status: Enabled }
+      LifecycleConfiguration:
+        Rules:
+          - Id: ExpireBackups
+            Prefix: backups/
+            Status: Enabled
+            ExpirationInDays: 30
+            NoncurrentVersionExpiration: { NoncurrentDays: 1 }
+          - Id: ExpireBuilds
+            Prefix: releases/
+            Status: Enabled
+            ExpirationInDays: 14
+            NoncurrentVersionExpiration: { NoncurrentDays: 1 }
+  TLSOnly:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref Storage
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Deny
+            Principal: '*'
+            Action: 's3:*'
+            Resource: [!GetAtt Storage.Arn, !Sub '${Storage.Arn}/*']
+            Condition:
+              Bool: { 'aws:SecureTransport': 'false' }
+  Firewall:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: HTTPS and ACME only
+      VpcId: !Ref Vpc
+      SecurityGroupIngress:
+        - { IpProtocol: tcp, FromPort: 80, ToPort: 80, CidrIp: 0.0.0.0/0 }
+        - { IpProtocol: tcp, FromPort: 443, ToPort: 443, CidrIp: 0.0.0.0/0 }
+  HostRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: { Service: ec2.amazonaws.com }
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - !Sub 'arn:${AWS::Partition}:iam::aws:policy/AmazonSSMManagedInstanceCore'
+      Policies:
+        - PolicyName: Operations
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: secretsmanager:GetSecretValue
+                Resource: !Ref SecretArn
+              - Effect: Allow
+                Action: s3:GetObject
+                Resource: !Sub '${Storage.Arn}/releases/*'
+              - Effect: Allow
+                Action: s3:PutObject
+                Resource: !Sub '${Storage.Arn}/backups/*'
+              - Effect: Allow
+                Action: cloudwatch:PutMetricData
+                Resource: '*'
+                Condition:
+                  StringEquals: { 'cloudwatch:namespace': MemoryAssist }
+  Profile:
+    Type: AWS::IAM::InstanceProfile
+    Properties:
+      Roles: [!Ref HostRole]
+  Host:
+    Type: AWS::EC2::Instance
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      InstanceType: t3.large
+      ImageId: !Ref Image
+      SubnetId: !Ref PublicSubnet
+      SecurityGroupIds: [!Ref Firewall]
+      IamInstanceProfile: !Ref Profile
+      MetadataOptions: { HttpTokens: required, HttpPutResponseHopLimit: 1 }
+      BlockDeviceMappings:
+        - DeviceName: /dev/xvda
+          Ebs: { VolumeSize: 48, VolumeType: gp3, Encrypted: true, DeleteOnTermination: false }
+      UserData:
+        Fn::Base64: !Sub |
+          #!/bin/bash
+          set -euo pipefail
+          dnf install -y docker jq
+          systemctl enable --now docker amazon-ssm-agent
+          mkdir -p /usr/local/lib/docker/cli-plugins /etc/memory-assist /opt/memory
+          cd /usr/local/lib/docker/cli-plugins
+          url=https://github.com/docker/compose/releases/download/v2.39.4/docker-compose-linux-x86_64
+          curl -fsSL "$url" -o docker-compose-linux-x86_64
+          curl -fsSL "$url.sha256" | sha256sum -c -
+          mv docker-compose-linux-x86_64 docker-compose
+          chmod 755 docker-compose
+          docker compose version
+          cat >/etc/memory-assist/host.env <<'CONFIG'
+          AWS_DEFAULT_REGION=${AWS::Region}
+          DOMAIN=${Domain}
+          SECRET_ARN=${SecretArn}
+          BUCKET=${Storage}
+          STACK=${AWS::StackName}
+          CONFIG
+          chmod 600 /etc/memory-assist/host.env
+  Address:
+    Type: AWS::EC2::EIP
+    Properties:
+      Domain: vpc
+      InstanceId: !Ref Host
+  Notifications:
+    Type: AWS::SNS::Topic
+    Properties:
+      Subscription:
+        - Protocol: email
+          Endpoint: !Ref AlertEmail
+  Availability:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      Namespace: MemoryAssist
+      MetricName: Healthy
+      Dimensions:
+        - Name: Stack
+          Value: !Ref AWS::StackName
+      Statistic: Minimum
+      Period: 300
+      EvaluationPeriods: 2
+      Threshold: 1
+      ComparisonOperator: LessThanThreshold
+      TreatMissingData: breaching
+      AlarmActions: [!Ref Notifications]
+      OKActions: [!Ref Notifications]
+  BackupAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      Namespace: MemoryAssist
+      MetricName: BackupSuccess
+      Dimensions:
+        - Name: Stack
+          Value: !Ref AWS::StackName
+      Statistic: Maximum
+      Period: 86400
+      EvaluationPeriods: 1
+      Threshold: 1
+      ComparisonOperator: LessThanThreshold
+      TreatMissingData: breaching
+      AlarmActions: [!Ref Notifications]
+  DeployRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Federated: !Sub 'arn:${AWS::Partition}:iam::${AWS::AccountId}:oidc-provider/token.actions.githubusercontent.com'
+            Action: sts:AssumeRoleWithWebIdentity
+            Condition:
+              StringEquals:
+                token.actions.githubusercontent.com:aud: sts.amazonaws.com
+                token.actions.githubusercontent.com:sub: !Sub 'repo:${Repository}:environment:production'
+      Policies:
+        - PolicyName: Release
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: s3:PutObject
+                Resource: !Sub '${Storage.Arn}/releases/*'
+              - Effect: Allow
+                Action: ssm:SendCommand
+                Resource:
+                  - !Sub 'arn:${AWS::Partition}:ssm:${AWS::Region}::document/AWS-RunShellScript'
+                  - !Sub 'arn:${AWS::Partition}:ec2:${AWS::Region}:${AWS::AccountId}:instance/${Host}'
+              - Effect: Allow
+                Action: ssm:GetCommandInvocation
+                Resource: '*'
+Outputs:
+  IPv4:
+    Value: !Ref Address
+  InstanceId:
+    Value: !Ref Host
+  ReleaseBucket:
+    Value: !Ref Storage
+  DeployRoleArn:
+    Value: !GetAtt DeployRole.Arn

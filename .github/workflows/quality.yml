@@ -1,0 +1,77 @@
+name: Quality and release
+on:
+  pull_request:
+  push:
+  workflow_dispatch:
+    inputs:
+      deploy:
+        type: boolean
+        description: Deploy the tested main revision to the configured AWS host
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: memory-assist
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_DB: memory_test
+          POSTGRES_PASSWORD: temporary_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d memory_test"
+          --health-interval 5s --health-timeout 5s --health-retries 12
+    env:
+      PGHOST: 127.0.0.1
+      PGPORT: 5432
+      PGDATABASE: memory_test
+      PGUSER: postgres
+      PGPASSWORD: temporary_ci
+      NEXT_TELEMETRY_DISABLED: 1
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: memory-assist/package-lock.json
+      - run: npm ci
+      - run: psql -v ON_ERROR_STOP=1 -f database/schema.sql
+      - run: npm run lint
+      - run: npm run build
+      - run: npm run test:release
+      - run: npx playwright install --with-deps chromium
+      - run: npm run coverage
+      - run: docker build -t memory-assist:check .
+      - run: docker run --rm -v "$PWD/Caddyfile:/etc/caddy/Caddyfile:ro" -e DOMAIN=example.org caddy:2-alpine caddy validate --config /etc/caddy/Caddyfile
+
+  deploy:
+    needs: test
+    if: github.event_name == 'workflow_dispatch' && inputs.deploy && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write
+      contents: read
+    environment: production
+    concurrency: memory-production
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-region: ${{ vars.AWS_REGION }}
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE }}
+      - run: memory-assist/aws/release.sh
+        env:
+          BUCKET: ${{ vars.AWS_RELEASE_BUCKET }}
+          INSTANCE_ID: ${{ vars.AWS_INSTANCE_ID }}

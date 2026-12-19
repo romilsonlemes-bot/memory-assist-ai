@@ -1,3 +1,4 @@
+import { ReadAloud } from "./accessibility";
 import Recognition from "./recognition";
 import Image from "next/image";
 import { useEffect, useState, type FormEvent } from "react";
@@ -156,6 +157,7 @@ export default function Library({ id, name, manage, self }: Props) {
         </div>}
         {self && <Recognition key={person.id} people={people} person={person} />}
         <h3>Memories</h3>
+        {self && !!person.memories?.length && <ReadAloud memories={person.memories} />}
         {!manage && (!person.memories?.length ? <p>No shared memories yet.</p> :
           person.memories.map((text, i) => <article key={i}>{text}</article>))}
         {manage && <>

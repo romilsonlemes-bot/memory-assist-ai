@@ -28,7 +28,7 @@ export async function GET(request: NextRequest) {
 
 export async function POST(request: NextRequest) {
   const origin = request.headers.get("origin");
-  if ((origin && origin !== `${request.nextUrl.protocol}//${request.headers.get("host")}`) ||
+  if ((origin && origin !== (process.env.APP_ORIGIN || `${request.nextUrl.protocol}//${request.headers.get("host")}`)) ||
       request.headers.get("content-type")?.split(";")[0] !== "application/json")
     return failure("Expected a same-origin JSON request.", 403);
   const owner = await ownerId(request);

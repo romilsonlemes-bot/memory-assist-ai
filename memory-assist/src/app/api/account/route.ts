@@ -1,52 +1,56 @@
-import { randomBytes, scrypt, timingSafeEqual } from "node:crypto";
+import { randomBytes } from "node:crypto";
 import { NextRequest } from "next/server";
 import { currentAccount, digest, failure, json } from "@/lib/auth";
 import pool from "@/lib/db";
 
-function derive(password: string, salt: string) {
-  return new Promise<Buffer>((resolve, reject) => {
-    scrypt(password, salt, 64, { N: 131072, r: 8, p: 1, maxmem: 256 * 1024 ** 2 },
-      (error, key) => error ? reject(error) : resolve(key));
-  });
-}
+import { consumeCode, limited, matches, passwordHash, resetPassword, sendCode, validEmail, verificationRequired } from "@/lib/identity";
 
 async function signIn(input: Record<string, string>) {
   const email = input.email?.trim().toLowerCase();
   const { password, role } = input;
-  if (!email || email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)
-      || !password || password.length > 256) return failure("Enter a valid email and password.");
+  if (!email || !validEmail(email) || !password || password.length > 256)
+    return failure("Enter a valid email and password.");
+  if (await limited("auth:" + email, 12)) return failure("Please try again in 15 minutes.", 429);
 
+  let hash: string;
   let id: string;
   if (input.action === "register") {
     const name = input.name?.trim();
     if (!name || name.length > 100 || !["assisted", "caregiver"].includes(role))
       return failure("Enter your name and select an account type.");
     if (password.length < 12) return failure("Use at least 12 characters.");
-    const salt = randomBytes(16).toString("hex");
-    const hash = salt + ":" + (await derive(password, salt)).toString("hex");
+    if (verificationRequired && !await consumeCode(email, "verify", input.code))
+      return failure("Enter a valid verification code.");
+    hash = await passwordHash(password);
     // Register the profile and credentials atomically, including on duplicate email.
     const result = await pool.query(
       `WITH profile AS (
          INSERT INTO assisted_users(full_name) SELECT $1 WHERE $2::text = 'assisted'
          RETURNING id
        )
-       INSERT INTO accounts(full_name, role, email, password_hash, assisted_user_id)
-       VALUES ($1, $2, $3, $4, (SELECT id FROM profile)) RETURNING id`,
-      [name, role, email, hash]
+       INSERT INTO accounts(full_name, role, email, password_hash, assisted_user_id, verified_at)
+       VALUES ($1, $2, $3, $4, (SELECT id FROM profile), CASE WHEN $5 THEN NOW() END) RETURNING id`,
+      [name, role, email, hash, verificationRequired]
     );
     id = result.rows[0].id;
   } else {
-    const { rows } = await pool.query("SELECT id, password_hash FROM accounts WHERE email=$1", [email]);
-    const [salt, hash] = rows[0]?.password_hash.split(":") ?? ["missing", ""];
-    const key = await derive(password, salt);
-    if (!rows.length || !timingSafeEqual(key, Buffer.from(hash, "hex")))
-      return failure("Incorrect email or password.", 401);
+    const { rows } = await pool.query("SELECT id,password_hash,verified_at FROM accounts WHERE email=$1", [email]);
+    hash = rows[0]?.password_hash;
+    if (!await matches(password, hash)) return failure("Incorrect email or password.", 401);
     id = rows[0].id;
+    if (verificationRequired && !rows[0].verified_at) {
+      if (!await consumeCode(email, "verify", input.code, id))
+        return failure("Verify your email to finish signing in.", 403);
+      await pool.query("UPDATE accounts SET verified_at=NOW() WHERE id=$1", [id]);
+    }
   }
 
   const token = randomBytes(32).toString("hex");
-  await pool.query("INSERT INTO account_sessions(token_hash, account_id) VALUES ($1,$2)",
-    [digest(token), id]);
+  const session = await pool.query(
+    `INSERT INTO account_sessions(token_hash, account_id)
+     SELECT $1,id FROM accounts WHERE id=$2 AND password_hash=$3 FOR SHARE`,
+    [digest(token), id, hash]);
+  if (!session.rowCount) return failure("Sign in again.", 401);
   const response = json({ ok: true });
   response.cookies.set("session", token, {
     httpOnly: true, secure: process.env.NODE_ENV === "production",
@@ -57,7 +61,7 @@ async function signIn(input: Record<string, string>) {
 
 export async function GET(request: NextRequest) {
   const account = await currentAccount(request);
-  if (!account) return json({ account: null, links: [] });
+  if (!account) return json({ account: null, links: [], ...(verificationRequired && { verificationRequired }) });
   const caregiver = account.role === "caregiver";
   const links = await pool.query(
     caregiver
@@ -72,17 +76,29 @@ export async function GET(request: NextRequest) {
 
 export async function POST(request: NextRequest) {
   const origin = request.headers.get("origin");
-  if ((origin && origin !== `${request.nextUrl.protocol}//${request.headers.get("host")}`) ||
+  if ((origin && origin !== (process.env.APP_ORIGIN || `${request.nextUrl.protocol}//${request.headers.get("host")}`)) ||
       request.headers.get("content-type")?.split(";")[0] !== "application/json")
     return failure("Expected a same-origin JSON request.", 403);
 
+  if (Number(request.headers.get("content-length")) > 8192) return failure("Request too large.", 413);
   const input = await request.json().catch(() => null);
   if (!input || typeof input !== "object" || Object.values(input).some(v => typeof v !== "string"))
     return failure("Invalid request.");
 
   try {
     const { action } = input;
-    if (action === "register" || action === "login") return await signIn(input);
+    if (["register", "login", "sendCode", "reset"].includes(action)) {
+      if (verificationRequired) {
+        const client = process.env.TRUST_PROXY === "true" ? request.headers.get("x-real-ip") : "all";
+        if (await limited("client:" + client, 60)) return failure("Please try again later.", 429);
+      }
+      if (action === "register" || action === "login") return await signIn(input);
+      const email = input.email?.trim().toLowerCase();
+      if (!email || !validEmail(email)) return failure("Enter a valid email.");
+      if (action === "reset") return await resetPassword(email, input.code, input.password);
+      if (!["verify", "reset"].includes(input.purpose)) return failure("Invalid purpose.");
+      return await sendCode(email, input.purpose);
+    }
     if (action === "logout") {
       const token = request.cookies.get("session")?.value;
       if (token) await pool.query("DELETE FROM account_sessions WHERE token_hash=$1", [digest(token)]);
@@ -93,6 +109,20 @@ export async function POST(request: NextRequest) {
 
     const account = await currentAccount(request);
     if (!account) return failure("Sign in first.", 401);
+    if (await limited("account:" + account.id, 100)) return failure("Please try again later.", 429);
+    if (action === "deleteAccount") {
+      if (!input.password || await limited("delete:" + account.id, 5)) return failure("Check your password or try later.", 403);
+      const { rows } = await pool.query("SELECT password_hash FROM accounts WHERE id=$1", [account.id]);
+      const hash = rows[0]?.password_hash;
+      if (!await matches(input.password, hash)) return failure("Incorrect password.", 403);
+      const deleted = await pool.query(account.assisted_user_id
+        ? "DELETE FROM assisted_users WHERE id=(SELECT assisted_user_id FROM accounts WHERE id=$1 AND password_hash=$2)"
+        : "DELETE FROM accounts WHERE id=$1 AND password_hash=$2", [account.id, hash]);
+      if (!deleted.rowCount) return failure("Sign in again.", 401);
+      const response = json({ ok: true });
+      response.cookies.delete("session");
+      return response;
+    }
     if (action === "permission") {
       if (account.role !== "assisted") return failure("Only assisted users can change access.", 403);
       if (!["edit", "read"].includes(input.access)) return failure("Invalid permission.");

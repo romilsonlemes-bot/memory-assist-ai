@@ -39,7 +39,15 @@ GET `/api/account` returns `account` and `links`. Signed-out visitors receive a 
 
 Use role `assisted` or `caregiver`. Passwords are salted and hashed with scrypt. Session cookies are HTTP-only, SameSite=Lax and Secure in production. Serve production traffic over HTTPS. Bearer tokens cannot manage accounts or connections.
 
-Caregivers pass a linked profile ID as `assistedUserId` to both read APIs. Assisted users can only read their own data. Only approved memories are returned by the people and memories endpoints. Registration does not verify email ownership. Add email verification, password recovery and request throttling before public deployment.
+Caregivers pass a linked profile ID as `assistedUserId` to both read APIs. Assisted users can only read their own data. Only approved memories are returned by the people and memories endpoints. Production requires verification. Development can opt in with REQUIRE_EMAIL_VERIFICATION=true.
+
+## Email and account security
+
+Reapply database/schema.sql before upgrading. POST `/api/account` with action `sendCode`, an email and purpose `verify` or `reset`. Verification uses the code field on registration and on first login for previously unverified accounts. Recovery uses action `reset` with email, code and password. Codes expire after 15 minutes, are single-use and are stored as hashes. Configure SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASSWORD and MAIL_FROM. For local-only testing use a loopback SMTP inbox. Production requires TLS.
+
+Login and registration share a limit of 12 attempts per email per 15 minutes. Email delivery allows four requests per address and code validation allows ten attempts per address in that window. With verification enabled, a 60-request limit also covers these account requests by client. Configure TRUST_PROXY=true only behind a private app listener whose trusted proxy overwrites X-Real-IP. Without a trusted proxy this limit is shared. APP_ORIGIN must match the public browser origin exactly.
+
+Account deletion uses action `deleteAccount` with the current password and requires a signed-in session. Assisted-user deletion cascades to their people, faces and memories. Caregiver deletion removes their links and leaves assisted profiles intact. Logs and backups follow the [operations retention policy](aws/README.md).
 
 ## Caregiver dashboard API
 
@@ -80,6 +88,10 @@ Use for memory assistance only. There is no liveness check or protection against
 
 The browser integration tests run real inference on a bundled face-api demonstration image and a single-person crop using a simulated video stream. Synthetic vectors exercise threshold, ambiguity and access rules. These tests do not measure real-world accuracy.
 
+## Deployment
+
+Follow the [AWS provisioning runbook](aws/PROVISIONING.md) and the [live validation checklist](aws/LIVE-VALIDATION.md) for each release.
+
 ## Tests
 
 Use Node.js 22.9 or later. Run `npm ci` in memory-assist, then start the development server on http://127.0.0.1:3000 with a dedicated local PostgreSQL database and the current schema. Run the tests from memory-assist in another terminal. Both processes must use the same database settings. The test runner loads `.env` when present, and exported PG variables take precedence.
@@ -98,13 +110,15 @@ npm run test:browser
 npm run test:all
 ```
 
+After `npm run build`, run `npm run test:release` with OpenSSL available. It starts the production app on 127.0.0.1:31848, a disposable local STARTTLS inbox and a bounded load smoke test. Run `npm run test:load` separately against a running local app on port 3000 or TEST_PORT. Never use production data for these tests.
+
 The browser tests cover desktop sign-in and a mobile workflow using separate caregiver and assisted-user sessions. The combined command runs the API suite first, then the browser suite.
 
 Tests create random accounts and remove their profiles and associated records in teardown, including after assertion failures. Interrupting the process or using different database settings for the app and runner can leave test data behind. Avoid running the suite against shared or production data.
 
 ## Application coverage
 
-With the same test database settings and Chromium setup as above, run `npm run coverage` on Linux with Node.js 22.13+ or 24+. The runner starts its own Next.js development server on 127.0.0.1:31847. Port 3000 is not required for this command.
+With the same test database settings and Chromium setup as above, run `npm run coverage` on Linux with Node.js 22.13+ or 24+. The runner starts its own Next.js development server on 127.0.0.1:31847. It restarts the instrumented app on 31848 with verification enabled and a local TLS inbox. OpenSSL is required. Port 3000 is not required for this command.
 
 Istanbul instruments a temporary copy of the TypeScript and TSX files under src. The runner merges counters from the server, isolated route tests and Playwright pages after running both suites. Tests, dependencies, generated code, CSS and database scripts are outside the measurement. Open `coverage/index.html` for source annotations or use `coverage/coverage-summary.json` and `coverage/lcov.info` for tooling. Generated reports are ignored by Git.
 

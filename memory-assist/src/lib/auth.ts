@@ -21,7 +21,8 @@ export async function currentAccount(request: NextRequest): Promise<Account | nu
   const { rows } = await pool.query<Account>(
     `SELECT a.id, a.full_name, a.email, a.role, a.assisted_user_id
      FROM account_sessions s JOIN accounts a ON a.id = s.account_id
-     WHERE s.token_hash = $1 AND s.expires_at > NOW()`, [digest(token)]
+     WHERE s.token_hash = $1 AND s.expires_at > NOW() AND (NOT $2 OR a.verified_at IS NOT NULL)`,
+    [digest(token), process.env.NODE_ENV === "production" || process.env.REQUIRE_EMAIL_VERIFICATION === "true"]
   );
   return rows[0] ?? null;
 }
