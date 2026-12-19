@@ -10,9 +10,13 @@
     "test": "node --env-file-if-exists=.env --test --test-concurrency=1 tests/*.test.mjs",
     "test:browser": "node --env-file-if-exists=.env --test tests/browser/*.test.mjs",
     "test:all": "npm test && npm run test:browser",
-    "coverage": "node --env-file-if-exists=.env scripts/coverage.mjs"
+    "coverage": "node --env-file-if-exists=.env scripts/coverage.mjs",
+    "predev": "node scripts/face-models.mjs",
+    "prebuild": "node scripts/face-models.mjs",
+    "precoverage": "node scripts/face-models.mjs"
   },
   "dependencies": {
+    "@vladmandic/face-api": "1.7.15",
     "next": "16.5.3",
     "pg": "^8.23.1",
     "react": "19.3.1",

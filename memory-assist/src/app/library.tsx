@@ -1,3 +1,4 @@
+import Recognition from "./recognition";
 import Image from "next/image";
 import { useEffect, useState, type FormEvent } from "react";
 
@@ -106,6 +107,10 @@ export default function Library({ id, name, manage, self }: Props) {
         refresh(n => n + 1);
       }}>Refresh people</button>}
       {(person || editor) && <button className="secondary" onClick={() => open("")}>← All people</button>}
+      {self && !person && <Recognition people={people} onConfirm={(id, memories) => {
+        setPeople(people.map(p => p.id === id ? { ...p, memories } : p));
+        open(id);
+      }} />}
       {!person && !editor && <>
         {manage && <div className="row">
           <button onClick={() => edit("person")}>Add person</button>
@@ -149,6 +154,7 @@ export default function Library({ id, name, manage, self }: Props) {
             if (confirm("Permanently delete " + person.full_name + ", their photo and all memories?")) save("deletePerson");
           }}>Delete person</button>
         </div>}
+        {self && <Recognition key={person.id} people={people} person={person} />}
         <h3>Memories</h3>
         {!manage && (!person.memories?.length ? <p>No shared memories yet.</p> :
           person.memories.map((text, i) => <article key={i}>{text}</article>))}

@@ -69,3 +69,8 @@ CREATE INDEX IF NOT EXISTS caregiver_links_user ON caregiver_links(assisted_user
 
 ALTER TABLE caregiver_links ADD COLUMN IF NOT EXISTS can_manage BOOLEAN NOT NULL DEFAULT FALSE;
 ALTER TABLE people ADD COLUMN IF NOT EXISTS photo BYTEA;
+
+-- Each template belongs to one directory photo. Deleting the person also deletes it.
+ALTER TABLE people ADD COLUMN IF NOT EXISTS face_embedding vector(128);
+ALTER TABLE people ADD COLUMN IF NOT EXISTS face_consent_at TIMESTAMPTZ;
+ALTER TABLE people ADD COLUMN IF NOT EXISTS face_version TEXT;

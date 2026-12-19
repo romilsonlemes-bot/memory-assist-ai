@@ -43,3 +43,8 @@ button.danger, .rejected { background: #fff1ee; color: #912f21; }
 small { padding: .3rem .5rem; border-radius: .4rem; }
 .approved { background: #d2e9e3; }
 [role=status]:not(:empty) { padding-top: .75rem; color: #11645c; }
+
+.recognition { margin: 1rem 0; padding: 1rem; background: #edf5f3; border-radius: .8rem; }
+.recognition label { display: block; margin-bottom: .75rem; }
+.recognition button { margin: .3rem .5rem .3rem 0; }
+.recognition video { width: 100%; max-height: 24rem; margin-top: .75rem; border-radius: .5rem; background: #183b38; }

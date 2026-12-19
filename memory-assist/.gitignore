@@ -42,3 +42,6 @@ next-env.d.ts
 !.env.example
 !/src/lib/
 !/src/lib/**
+
+# Generated from the pinned face-api package
+/public/face-models/

@@ -61,11 +61,14 @@ async function mutate(db: PoolClient, owner: string, form: FormData, photo: Buff
     if (!name || name.length > 100 || !relationship || relationship.length > 100)
       return failure("Enter a name and relationship of up to 100 characters each.");
     const id = person || randomUUID();
-    const url = photo ? `/api/photo?assistedUserId=${owner}&personId=${id}` : null;
+    const url = photo ? `/api/photo?assistedUserId=${owner}&personId=${id}&v=${randomUUID()}` : null;
     const values = [name, relationship, photo, url, id, owner];
     const result = person
       ? await db.query(
           `UPDATE people SET full_name=$1, relationship=$2,
+             face_embedding=CASE WHEN $7 OR full_name<>$1 THEN NULL ELSE face_embedding END,
+             face_consent_at=CASE WHEN $7 OR full_name<>$1 THEN NULL ELSE face_consent_at END,
+             face_version=CASE WHEN $7 OR full_name<>$1 THEN NULL ELSE face_version END,
              photo=CASE WHEN $7 THEN $3 ELSE photo END,
              photo_url=CASE WHEN $7 THEN $4 ELSE photo_url END
            WHERE id::text=$5 AND assisted_user_id=$6`,

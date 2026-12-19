@@ -196,3 +196,89 @@ test("failed caregiver save preserves the draft and retry creates one record", a
   assert.equal(await page.locator("main [role=alert]").count(), 0);
   assert.deepEqual((await list()).map(p => p.full_name), ["Sam"]);
 });
+
+test("face enrollment, camera confirmation and deletion with a local model fixture", async t => {
+  const tContext = await dashboard(t);
+  const { owner, save } = tContext;
+  const photo = await sharp("node_modules/@vladmandic/face-api/demo/sample1.jpg").extract({left: 280, top: 240, width: 440, height: 460}).jpeg().toBuffer();
+  const { id } = await save({ action: "savePerson", name: "Demo", relationship: "Friend", photo: new Blob([photo]) });
+  await save({ action: "saveMemory", personId: id, content: "Private draft" });
+  await tContext.db.query("INSERT INTO memories(person_id, content, status) VALUES ($1,'Family picnic','approved')", [id]);
+  const open = await launch(t);
+  const page = await open({ width: 390, height: 844 });
+  await visible(page, "Welcome back");
+  await page.context().addCookies([{ name: "session", value: owner.cookie.split("=")[1], url: base }]);
+  await reload(page);
+  page.setDefaultTimeout(45000);
+  await page.locator(".portraits button").click();
+  const consent = page.locator(".recognition input");
+  await consent.check();
+  await click(page, "Enroll face");
+  const status = page.locator(".recognition [role=status]");
+  await status.filter({ hasText: /.+/ }).waitFor();
+  await page.getByRole("button", { name: "Enroll face" }).and(page.locator(":disabled")).waitFor({ state: "detached" });
+  assert.equal(await status.innerText(), "Face saved for recognition.");
+  await click(page, "← All people");
+  await consent.check();
+  await page.evaluate(() => Object.defineProperty(navigator, "mediaDevices", {
+    configurable: true, value: { getUserMedia: async () => { throw new Error("denied"); } },
+  }));
+  await click(page, "Start camera");
+  await visible(page, "Camera unavailable. Check camera permission or select a person manually.");
+  // Supply a camera stream from the package's demo image. Inference runs normally.
+  await page.evaluate(async () => {
+    const image = document.querySelector(".portraits img");
+    await image.decode();
+    const canvas = document.createElement("canvas");
+    canvas.width = image.naturalWidth;
+    canvas.height = image.naturalHeight;
+    const ctx = canvas.getContext("2d");
+    Object.defineProperty(navigator, "mediaDevices", { configurable: true, value: {
+      getUserMedia: async () => {
+        const media = canvas.captureStream(5);
+        window.testTrack = media.getVideoTracks()[0];
+        const timer = setInterval(() => {
+          if (window.testTrack.readyState === "ended") clearInterval(timer);
+          else ctx.drawImage(image, 0, 0);
+        }, 100);
+        return media;
+      },
+    } });
+  });
+  await click(page, "Start camera");
+  await page.waitForFunction(() => document.querySelector("video").readyState >= 2);
+  await click(page, "Stop camera");
+  assert.equal(await page.evaluate(() => window.testTrack.readyState), "ended");
+  await consent.check();
+  await click(page, "Start camera");
+  await page.waitForFunction(() => document.querySelector("video").readyState >= 2);
+  await click(page, "Check face");
+  await visible(page, "Yes, show memories");
+  assert.equal(await page.evaluate(() => window.testTrack.readyState), "ended");
+  assert.equal(await page.locator(".identity").count(), 0);
+  await click(page, "Yes, show memories");
+  await visible(page, "Family picnic");
+  assert.equal(await page.getByText("Private draft").count(), 0);
+  page.once("dialog", dialog => dialog.accept());
+  await click(page, "Delete saved face");
+  await visible(page, "Recognition data deleted.");
+  await click(page, "← All people");
+  await visible(page, "Open a person’s photo to enroll them with permission.");
+});
+
+test("enrollment rejects a group photo without storing a descriptor", async t => {
+  const { owner, save } = await dashboard(t);
+  const photo = await sharp("node_modules/@vladmandic/face-api/demo/sample1.jpg").resize(768).jpeg().toBuffer();
+  await save({ action: "savePerson", name: "Group", relationship: "Friends", photo: new Blob([photo]) });
+  const open = await launch(t);
+  const page = await open({ width: 390, height: 844 });
+  await visible(page, "Welcome back");
+  await page.context().addCookies([{ name: "session", value: owner.cookie.split("=")[1], url: base }]);
+  await reload(page);
+  await page.locator(".portraits button").click();
+  assert.equal(await page.getByRole("button", { name: "Enroll face" }).isDisabled(), true);
+  await page.locator(".recognition input").check();
+  await click(page, "Enroll face");
+  await page.getByText("More than one face found. Use a view of just one person.").waitFor({ timeout: 60000 });
+  assert.deepEqual(await (await page.request.get(base + "/api/recognition")).json(), []);
+});

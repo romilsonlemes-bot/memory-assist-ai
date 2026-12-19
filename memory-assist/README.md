@@ -59,6 +59,27 @@ New and edited memories start pending. Review requires matching content to avoid
 
 Photos accept still JPEG, PNG and WebP files up to 5 MiB and 25 megapixels. Sharp rotates and resizes each image to fit within 768 × 768 pixels and saves a JPEG without source metadata in PostgreSQL. GET `/api/photo?assistedUserId=UUID&personId=UUID` checks read access and disables caching. Include the database in backup and retention plans.
 
+## Face recognition
+
+Reapply the schema for the nullable `vector(128)` descriptor, consent timestamp and model version on each person. Enrollment is off by default. The account holder attests to the subject's permission. This is not independent identity or consent verification.
+
+The npm hooks for dev, build and coverage copy the pinned face-api detector, landmark and descriptor weights and license into the ignored `public/face-models` directory. Run `node scripts/face-models.mjs` first if invoking Next directly. Deploy these public assets along with the app. The browser loads the model bundle on demand, with no external inference service.
+
+GET `/api/recognition` lists enrolled person IDs and whether each model version is current. POST uses same-origin JSON and an assisted-user session. Caregivers and bearer tokens cannot access these operations.
+
+| Action | Behavior |
+| --- | --- |
+| enroll | Store a descriptor with permission, version, person ID, name, photo URL and SHA-256 photo check. A stale profile returns 409. |
+| match | Compare a consented, versioned scan with this account's active descriptors. Return one candidate ID or null. |
+| forget | Delete enrollment for the supplied personId. |
+| clear | Delete all enrollments for the signed-in user. |
+
+The browser screens for one detected face, minimum detector score 0.8 and a face box at least 72 pixels across both dimensions. Detection confidence measures face presence. Identity comparison uses pgvector Euclidean distance. The nearest match must be within 0.48 and at least 0.08 closer than the runner-up. These are initial heuristics, not calibrated probabilities. The UI asks for confirmation before retrieving the current approved memories for the suggestion.
+
+Use for memory assistance only. There is no liveness check or protection against a photograph being presented to the camera. Before a public rollout, validate accuracy and false matches across representative devices, lighting conditions and users. Review model licensing, consent, biometric retention, database backups and logging. Avoid capturing request bodies or query parameters containing face data in telemetry. Deletion clears active rows, not existing backups.
+
+The browser integration tests run real inference on a bundled face-api demonstration image and a single-person crop using a simulated video stream. Synthetic vectors exercise threshold, ambiguity and access rules. These tests do not measure real-world accuracy.
+
 ## Tests
 
 Use Node.js 22.9 or later. Run `npm ci` in memory-assist, then start the development server on http://127.0.0.1:3000 with a dedicated local PostgreSQL database and the current schema. Run the tests from memory-assist in another terminal. Both processes must use the same database settings. The test runner loads `.env` when present, and exported PG variables take precedence.

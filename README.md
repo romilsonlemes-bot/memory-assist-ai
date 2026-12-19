@@ -2,7 +2,7 @@
 
 Memory Assist AI aims to help people with memory difficulties recognize familiar faces and recall shared experiences. Assisted users can sign in, view familiar people and approved memories, and share read access with caregivers.
 
-The app uses Next.js 16, React 19, TypeScript, and PostgreSQL 16 with pgvector. Caregivers with editing permission can manage people, upload photos and review memories. Facial recognition is planned.
+The app uses Next.js 16, React 19, TypeScript, and PostgreSQL 16 with pgvector. Caregivers with editing permission can manage people, upload photos and review memories. Assisted users can optionally enroll familiar faces and confirm a suggested match before viewing approved memories.
 
 ## Run locally
 
@@ -21,7 +21,7 @@ docker compose up -d db
 npm run dev
 ```
 
-On first startup, PostgreSQL loads the [schema](memory-assist/database/schema.sql) and [demo data](memory-assist/database/seed.sql) into a new volume. If your volume predates photo uploads or editing permissions, follow the [existing database instructions](memory-assist/README.md#memory-assist-api) to apply the schema.
+On first startup, PostgreSQL loads the [schema](memory-assist/database/schema.sql) and [demo data](memory-assist/database/seed.sql) into a new volume. If your volume predates face recognition, follow the [existing database instructions](memory-assist/README.md#memory-assist-api) to apply the schema.
 
 Open [the app](http://localhost:3000) or check [database health](http://localhost:3000/api/health). A successful health check returns `{"status":"healthy","database":"connected"}`.
 
@@ -42,6 +42,19 @@ Open [the app](http://localhost:3000) or check [database health](http://localhos
 Editing permission lets a caregiver see drafts and rejected entries, edit or delete records and approve memories. **Stop editing access** restores view-only access. **Remove** ends the connection. Deleting a person permanently removes their photo and memories.
 
 Each new assisted account starts with an empty profile. Registration never claims existing demo data. To try populated results, use the demo token below. See the [account API and integration tests](memory-assist/README.md#accounts).
+
+## Recognize someone with the camera
+
+This experimental feature is optional. Manual photo selection remains available. Use a recent browser on HTTPS or localhost. For an existing installation, run `npm ci`, reapply [the schema](memory-assist/README.md#memory-assist-api) and restart with `npm run dev`.
+
+1. Ask the person for permission to use their photo for recognition. Use a well-lit, front-facing photo of just that person.
+2. As the assisted user, open their portrait. Confirm permission and select **Enroll face**. The browser loads the models from the app on first use.
+3. Return to **All people**. Ask permission before checking a face. Confirm it, select **Start camera**, and allow camera access. Frame one face and select **Check face**. The camera stops after capture.
+4. Check the proposed name and portrait. Choose **Yes, show memories** to load approved memories. If unsure, choose **No, choose manually**. The app can miss people or suggest the wrong person.
+
+Choose **Delete saved face** on a profile or **Delete all saved faces** in the directory to withdraw enrollment. This keeps ordinary photos and memories. Changing a name or replacing or removing a photo also clears its enrollment.
+
+Camera frames stay in the browser. A numeric face descriptor is sent to the app for comparison. The app stores enrolled descriptors in PostgreSQL and does not persist scan descriptors. Only assisted-user sessions can enroll or search their own directory. See [recognition details and limitations](memory-assist/README.md#face-recognition).
 
 ## Try the API
 

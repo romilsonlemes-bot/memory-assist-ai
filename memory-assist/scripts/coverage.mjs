@@ -18,7 +18,7 @@ const map = coverage.createCoverageMap({});
 let server;
 
 try {
-  for (const item of ["src", "package.json", "tsconfig.json", "next.config.ts"]) {
+  for (const item of ["src", "public/face-models", "package.json", "tsconfig.json", "next.config.ts"]) {
     await cp(item, join(app, item), { recursive: true });
   }
   const config = join(app, "next.config.ts");
