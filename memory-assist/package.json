@@ -6,10 +6,11 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint --ignore-pattern public/face-api.min.js"
   },
   "dependencies": {
     "@huggingface/transformers": "^4.3.2",
+    "face-api.js": "^0.22.2",
     "next": "16.5.3",
     "pg": "^8.23.1",
     "react": "19.3.1",
@@ -26,5 +27,10 @@
     "eslint-config-next": "16.5.3",
     "tailwindcss": "4.3.3",
     "typescript": "^5"
+  },
+  "overrides": {
+    "@tensorflow/tfjs-core": {
+      "node-fetch": "2.7.0"
+    }
   }
 }
