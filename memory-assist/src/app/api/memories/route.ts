@@ -1,7 +1,8 @@
+import type { NextRequest } from "next/server";
 import { authenticate } from "@/lib/auth";
 import pool from "@/lib/db";
 
-export async function GET(request: Request) {
+export async function GET(request: NextRequest) {
   try {
     const userId = await authenticate(request);
     if (userId instanceof Response) return userId;

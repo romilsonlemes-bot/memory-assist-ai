@@ -1,6 +1,6 @@
 # Memory Assist API
 
-Both GET /api/people and GET /api/memories?personId=UUID require a bearer token.
+Both GET /api/people and GET /api/memories?personId=UUID accept a signed-in session or an administrator-issued bearer token. An explicit Authorization header takes precedence.
 The database assigns each token to one assisted user. Missing, expired or invalid
 credentials return 401. People outside that account return 404. Health is public.
 
@@ -21,39 +21,31 @@ a user, run the following in psql with the actual UUID.
 
     DELETE FROM assisted_user_tokens WHERE assisted_user_id = 'USER_UUID';
 
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+## Accounts
 
-## Getting Started
+For an existing volume, reapply the schema above before using the account screens. See the [root guide](../README.md) for local setup.
 
-First, run the development server:
+GET `/api/account` returns `account` and `links`. Signed-out visitors receive a null account and an empty list. Send same-origin JSON to POST `/api/account` with the following fields.
+
+| action | Other fields | Effect |
+| --- | --- | --- |
+| register | name, email, password, role | Creates an assisted or caregiver account and signs in |
+| login | email, password | Starts a 24-hour session |
+| logout | None | Revokes this session and clears the cookie |
+| invite | None | Caregiver creates a single-use code valid for 15 minutes |
+| link | code | Assisted user grants the issuing caregiver read access |
+| unlink | id | Either party removes a connection using its ID from links |
+
+Use role `assisted` or `caregiver`. Passwords are salted and hashed with scrypt. Session cookies are HTTP-only, SameSite=Lax and Secure in production. Serve production traffic over HTTPS. Bearer tokens cannot manage accounts or connections.
+
+Caregivers pass a linked profile ID as `assistedUserId` to both read APIs. Assisted users can only read their own data. Only approved memories are returned. Registration does not verify email ownership. Add email verification, password recovery and request throttling before public deployment.
+
+## Integration tests
+
+Run the app on port 3000 with a local test database. From memory-assist, use the same PostgreSQL settings as the app.
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+node --env-file=.env --test tests/accounts.test.mjs
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
-
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
-
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
-
-## Learn More
-
-To learn more about Next.js, take a look at the following resources:
-
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
-
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+The suite creates temporary accounts and data, tests permissions over HTTP and removes the test records. Use Node.js 22 or later for this command.

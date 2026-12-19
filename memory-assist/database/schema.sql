@@ -37,3 +37,32 @@ CREATE TABLE IF NOT EXISTS assisted_user_tokens (
     assisted_user_id UUID NOT NULL REFERENCES assisted_users(id) ON DELETE CASCADE,
     expires_at TIMESTAMPTZ NOT NULL DEFAULT (NOW() + INTERVAL '24 hours')
 );
+
+CREATE TABLE IF NOT EXISTS accounts (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    email TEXT UNIQUE NOT NULL CHECK (email = lower(email)),
+    full_name TEXT NOT NULL,
+    password_hash TEXT NOT NULL,
+    role TEXT NOT NULL CHECK (role IN ('assisted', 'caregiver')),
+    assisted_user_id UUID UNIQUE REFERENCES assisted_users(id) ON DELETE CASCADE,
+    CHECK ((role = 'assisted') = (assisted_user_id IS NOT NULL))
+);
+
+CREATE TABLE IF NOT EXISTS account_sessions (
+    token_hash BYTEA PRIMARY KEY,
+    account_id UUID NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+    expires_at TIMESTAMPTZ NOT NULL DEFAULT NOW() + INTERVAL '24 hours'
+);
+
+CREATE TABLE IF NOT EXISTS caregiver_codes (
+    caregiver_id UUID PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE,
+    code_hash BYTEA UNIQUE NOT NULL,
+    expires_at TIMESTAMPTZ NOT NULL DEFAULT NOW() + INTERVAL '15 minutes'
+);
+
+CREATE TABLE IF NOT EXISTS caregiver_links (
+    caregiver_id UUID NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+    assisted_user_id UUID NOT NULL REFERENCES accounts(assisted_user_id) ON DELETE CASCADE,
+    PRIMARY KEY (caregiver_id, assisted_user_id)
+);
+CREATE INDEX IF NOT EXISTS caregiver_links_user ON caregiver_links(assisted_user_id);
