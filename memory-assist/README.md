@@ -59,12 +59,32 @@ New and edited memories start pending. Review requires matching content to avoid
 
 Photos accept still JPEG, PNG and WebP files up to 5 MiB and 25 megapixels. Sharp rotates and resizes each image to fit within 768 × 768 pixels and saves a JPEG without source metadata in PostgreSQL. GET `/api/photo?assistedUserId=UUID&personId=UUID` checks read access and disables caching. Include the database in backup and retention plans.
 
-## Integration tests
+## Tests
 
-Run the app on port 3000 with a local test database. From memory-assist, use the same PostgreSQL settings as the app.
+Use Node.js 22.9 or later. Run `npm ci` in memory-assist, then start the development server on http://127.0.0.1:3000 with a dedicated local PostgreSQL database and the current schema. Run the tests from memory-assist in another terminal. Both processes must use the same database settings. The test runner loads `.env` when present, and exported PG variables take precedence.
 
 ```bash
-node --env-file=.env --test tests/accounts.test.mjs
+npm test
 ```
 
-The suite creates temporary accounts and data, tests permissions over HTTP and removes the test records. Use Node.js 22 or later for this command.
+The Node.js tests exercise the live HTTP routes and check database effects. They cover account validation, session isolation, concurrent code redemption, permission changes, per-profile record ownership, memory status and ordering, deletion cascades and photo processing.
+
+Install Chromium once for the Playwright tests, or set `CHROMIUM_PATH` to a compatible local executable.
+
+```bash
+npx playwright install chromium
+npm run test:browser
+npm run test:all
+```
+
+The browser tests cover desktop sign-in and a mobile workflow using separate caregiver and assisted-user sessions. The combined command runs the API suite first, then the browser suite.
+
+Tests create random accounts and remove their profiles and associated records in teardown, including after assertion failures. Interrupting the process or using different database settings for the app and runner can leave test data behind. Avoid running the suite against shared or production data.
+
+## Application coverage
+
+With the same test database settings and Chromium setup as above, run `npm run coverage` on Linux with Node.js 22.13+ or 24+. The runner starts its own Next.js development server on 127.0.0.1:31847. Port 3000 is not required for this command.
+
+Istanbul instruments a temporary copy of the TypeScript and TSX files under src. The runner merges counters from the server, isolated route tests and Playwright pages after running both suites. Tests, dependencies, generated code, CSS and database scripts are outside the measurement. Open `coverage/index.html` for source annotations or use `coverage/coverage-summary.json` and `coverage/lcov.info` for tooling. Generated reports are ignored by Git.
+
+The database failure tests run the three read handlers in a separate test process with a rejected query stub. This checks HTTP responses and logging without interrupting PostgreSQL. Playwright intercepts selected requests to verify error messages, recovery after reload and retrying a save without losing the draft.

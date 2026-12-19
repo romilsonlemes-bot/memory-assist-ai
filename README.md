@@ -72,6 +72,10 @@ Administrators issue tokens for individual assisted users. Tokens expire after 2
 
 Missing, invalid, or expired credentials return `401`. For authenticated requests, the memories endpoint returns `400` when `personId` is missing and `404` when the person is unknown or belongs to another user. The health endpoint returns `503` if the database is unavailable.
 
+## Tests
+
+With the local app running on port 3000 and a dedicated test database configured, run `npm test` from memory-assist for API and PostgreSQL checks. Run `npm run test:all` to include desktop and mobile browser workflows. See the [test setup](memory-assist/README.md#tests) for Chromium installation and database configuration.
+
 ## Development
 
 Run commands from [memory-assist/](memory-assist/). The [API handlers](memory-assist/src/app/api/) use a shared [authentication helper](memory-assist/src/lib/auth.ts) and [PostgreSQL pool](memory-assist/src/lib/db.ts).

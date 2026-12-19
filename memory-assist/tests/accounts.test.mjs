@@ -2,34 +2,11 @@ import sharp from "sharp";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import pg from "pg";
-
-const base = "http://127.0.0.1:3000";
-async function request(path, status, cookie = "", body, headers = {}) {
-  const response = await fetch(base + path, {
-    method: body ? "POST" : "GET",
-    headers: { cookie, origin: base, "content-type": "application/json", ...headers },
-    body: JSON.stringify(body),
-  });
-  const data = await response.json();
-  assert.equal(response.status, status, JSON.stringify(data));
-  return { data, cookie: response.headers.get("set-cookie")?.split(";")[0] };
-}
+import { base, fixture, post, profile, request } from "./helpers.mjs";
 
 test("account lifecycle and caregiver access", async t => {
-  const db = new pg.Pool();
-  const password = randomUUID();
-  const emails = [randomUUID(), randomUUID(), randomUUID()].map(id => id + "@example.org");
-  t.after(async () => {
-    try {
-      await db.query("DELETE FROM assisted_users WHERE id IN (SELECT assisted_user_id FROM accounts WHERE email=ANY($1))", [emails]);
-      await db.query("DELETE FROM accounts WHERE email=ANY($1)", [emails]);
-    } finally {
-      await db.end();
-    }
-  });
-  const post = (cookie, action, fields = {}, status = 200) =>
-    request("/api/account", status, cookie, { action, ...fields });
+  const { db, password, email } = fixture(t);
+  const emails = [email(), email(), email()];
   const register = (email, role, status) =>
     post("", "register", { name: "Test", email, password, role }, status);
   await register(emails[0], "admin", 400);
@@ -37,7 +14,6 @@ test("account lifecycle and caregiver access", async t => {
   await register(emails[0].toUpperCase(), "assisted", 409);
   const { cookie: other } = await register(emails[1], "assisted");
   const { cookie: caregiver } = await register(emails[2], "caregiver");
-  const profile = async cookie => (await request("/api/account", 200, cookie)).data;
   const id = (await profile(owner)).account.assisted_user_id;
   const caregiverId = (await profile(caregiver)).account.id;
   const { rows: [person] } = await db.query(
