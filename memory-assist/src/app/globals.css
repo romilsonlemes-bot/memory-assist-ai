@@ -20,3 +20,26 @@ button:disabled { opacity: .6; cursor: wait; }
 :focus-visible { outline: 3px solid #ce7711; outline-offset: 3px; }
 output { user-select: all; font-family: monospace; }
 [role=alert] { color: #952e19; }
+
+.eyebrow, small { font-size: .88rem; font-weight: 700; letter-spacing: .04em; color: #34655e; }
+.eyebrow { text-transform: uppercase; margin: 0; }
+h3 { font-size: 1.4rem; font-weight: 700; }
+fieldset { min-width: 0; margin-top: 1rem; }
+textarea { display: block; width: 100%; border: 1px solid #789590; border-radius: .5rem; padding: .75rem; font-weight: 400; }
+input[type=checkbox] { display: inline; width: 1.3rem; height: 1.3rem; vertical-align: middle; }
+::file-selector-button { color: #11645c; font-weight: bold; margin-right: .8rem; cursor: pointer; }
+.portraits { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(13rem,100%),1fr)); gap: 1rem; margin-top: 1rem; }
+.portraits button, article { padding: 1rem; background: #f1f6f4; border-radius: 1rem; color: #183b38; }
+.portraits button { display: grid; justify-items: center; align-content: start; font-weight: 400; }
+.portraits strong { font-size: 1.4rem; margin: 0; }
+.identity { text-align: center; margin: 1.25rem auto; }
+.identity h3 { font-size: 1.8rem; }
+.library img, .initial { display: grid; place-items: center; width: min(100%, 15rem); aspect-ratio: 1; object-fit: contain; background: #d2e9e3; margin: 0 auto .75rem; border-radius: .8rem; font-size: 4rem; }
+article { font-size: 1.25rem; }
+article p { white-space: pre-wrap; }
+article button { font-size: 1rem; }
+button.danger, .rejected { background: #fff1ee; color: #912f21; }
+.pending, .portraits small, button[aria-pressed=true] { background: #ffedbd; color: #674800; }
+small { padding: .3rem .5rem; border-radius: .4rem; }
+.approved { background: #d2e9e3; }
+[role=status]:not(:empty) { padding-top: .75rem; color: #11645c; }

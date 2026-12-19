@@ -1,6 +1,8 @@
+import { connection } from "next/server";
 import pool from "@/lib/db";
 
 export async function GET() {
+  await connection();
   try {
     await pool.query("SELECT 1");
 

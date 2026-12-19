@@ -66,3 +66,6 @@ CREATE TABLE IF NOT EXISTS caregiver_links (
     PRIMARY KEY (caregiver_id, assisted_user_id)
 );
 CREATE INDEX IF NOT EXISTS caregiver_links_user ON caregiver_links(assisted_user_id);
+
+ALTER TABLE caregiver_links ADD COLUMN IF NOT EXISTS can_manage BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE people ADD COLUMN IF NOT EXISTS photo BYTEA;

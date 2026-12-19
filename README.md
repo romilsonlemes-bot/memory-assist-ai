@@ -2,7 +2,7 @@
 
 Memory Assist AI aims to help people with memory difficulties recognize familiar faces and recall shared experiences. Assisted users can sign in, view familiar people and approved memories, and share read access with caregivers.
 
-The app uses Next.js 16, React 19, TypeScript, and PostgreSQL 16 with pgvector. Facial recognition and tools for adding people and approving memories are planned.
+The app uses Next.js 16, React 19, TypeScript, and PostgreSQL 16 with pgvector. Caregivers with editing permission can manage people, upload photos and review memories. Facial recognition is planned.
 
 ## Run locally
 
@@ -21,7 +21,7 @@ docker compose up -d db
 npm run dev
 ```
 
-On first startup, PostgreSQL loads the [schema](memory-assist/database/schema.sql) and [demo data](memory-assist/database/seed.sql) into a new volume. If your volume predates account management, follow the [existing database instructions](memory-assist/README.md#memory-assist-api) to apply the schema.
+On first startup, PostgreSQL loads the [schema](memory-assist/database/schema.sql) and [demo data](memory-assist/database/seed.sql) into a new volume. If your volume predates photo uploads or editing permissions, follow the [existing database instructions](memory-assist/README.md#memory-assist-api) to apply the schema.
 
 Open [the app](http://localhost:3000) or check [database health](http://localhost:3000/api/health). A successful health check returns `{"status":"healthy","database":"connected"}`.
 
@@ -31,6 +31,15 @@ Open [the app](http://localhost:3000) or check [database health](http://localhos
 2. In a separate browser profile, register as a caregiver. Choose **Create connection code** and privately share the code with the assisted user.
 3. The assisted user enters the code and chooses **Grant access**. Each code works once and expires in 15 minutes. Issuing another code replaces it.
 4. Refresh the caregiver page and select **View people**. Either account can choose **Remove** to revoke future access.
+
+## Add people and share memories
+
+1. Under **My caregivers**, the assisted user selects **Allow editing** for a trusted caregiver. New and existing connections default to view only.
+2. The caregiver selects **Refresh connections → Manage people → Add person**. Enter a name, relationship and optional photo. Save the person.
+3. Write a memory and choose **Add for review**. Review the text and choose **Approve** or **Reject**. The same caregiver can create and approve a memory. Editing the text returns it to pending.
+4. The assisted user selects **Refresh people**, searches by name or relationship, and opens a portrait to read approved memories.
+
+Editing permission lets a caregiver see drafts and rejected entries, edit or delete records and approve memories. **Stop editing access** restores view-only access. **Remove** ends the connection. Deleting a person permanently removes their photo and memories.
 
 Each new assisted account starts with an empty profile. Registration never claims existing demo data. To try populated results, use the demo token below. See the [account API and integration tests](memory-assist/README.md#accounts).
 

@@ -1,10 +1,11 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Library from "./library";
 import type { Account } from "@/lib/auth";
 
-type Profile = { account: Account | null; links: { id: string; full_name: string }[] };
-type Person = { id: string; full_name: string; relationship: string; memories: string[] };
+type Link = { id: string; full_name: string; can_manage: boolean };
+type Profile = { account: Account | null; links: Link[] };
 
 async function api(path: string, body?: Record<string, string>) {
   const response = await fetch(path, body && {
@@ -21,7 +22,7 @@ export default function Home() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [code, setCode] = useState("");
-  const [view, setView] = useState<{ name: string; people: Person[] }>();
+  const [view, setView] = useState<Link>();
   const account = profile?.account;
   const caregiver = account?.role === "caregiver";
 
@@ -35,15 +36,10 @@ export default function Home() {
     setView(undefined);
     setCode("");
     try {
-      if (action === "view") {
-        const people = await api("/api/people?assistedUserId=" + encodeURIComponent(fields.id));
-        setView({ name: fields.name, people });
-      } else {
-        const result = await api("/api/account", { action, ...fields });
-        setCode(result.code ?? "");
-        setProfile(await api("/api/account"));
-        setRegister(false);
-      }
+      const result = await api("/api/account", { action, ...fields });
+      setCode(result.code ?? "");
+      setProfile(await api("/api/account"));
+      setRegister(false);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Please try again.");
       if (account) setProfile(await api("/api/account").catch(() => undefined));
@@ -88,15 +84,28 @@ export default function Home() {
       {account && <>
         <h1>{account.full_name}</h1>
         <p>{caregiver ? "Caregiver" : "Assisted user"} · {account.email}</p>
-        {!caregiver && <button disabled={busy} onClick={() => run("view", {
-          name: account.full_name, id: account.assisted_user_id!,
-        })}>View my people</button>}
-        <section>
+        {!caregiver && <Library id={account.assisted_user_id!} name={account.full_name} self manage={false} />}
+        {view && caregiver && <>
+          <button className="secondary" onClick={() => setView(undefined)}>← My connections</button>
+          <Library key={view.id} id={view.id} name={view.full_name} manage={view.can_manage} self={false} />
+        </>}
+        {!view && <section>
+          {caregiver && <p className="eyebrow">Caregiver dashboard</p>}
           <h2>{caregiver ? "People I support" : "My caregivers"}</h2>
+          <button className="secondary" disabled={busy} onClick={async () => {
+            try { setProfile(await api("/api/account")); }
+            catch { setError("Could not refresh connections."); }
+          }}>Refresh connections</button>
           {!profile.links.length && <p>No connections yet.</p>}
           {profile.links.map(link => <div className="row" key={link.id}>
             <strong>{link.full_name}</strong>
-            {caregiver && <button disabled={busy} onClick={() => run("view", { name: link.full_name, id: link.id })}>View people</button>}
+            <small>{link.can_manage ? "Can edit" : "View only"}</small>
+            {caregiver ? <button disabled={busy} onClick={() => setView(link)}>
+              {link.can_manage ? "Manage people" : "View people"}
+            </button> : <button disabled={busy} onClick={() => {
+              if (link.can_manage || confirm("Allow " + link.full_name + " to see all memory drafts, add, edit and delete people and photos, and manage and approve memories?"))
+                run("permission", { id: link.id, access: link.can_manage ? "read" : "edit" });
+            }}>{link.can_manage ? "Stop editing access" : "Allow editing"}</button>}
             <button className="secondary" disabled={busy} onClick={() => {
               if (confirm("Remove the connection with " + link.full_name + "?")) run("unlink", { id: link.id });
             }}>Remove</button>
@@ -110,18 +119,10 @@ export default function Home() {
             run("link", { code: String(new FormData(event.currentTarget).get("code")) });
             event.currentTarget.reset();
           }}>
-            <p>Only enter a code from a caregiver you trust. They’ll be able to see your people and approved memories until you remove the connection.</p>
+            <p>Only enter a code from a caregiver you trust. They’ll be able to see your people and approved memories until you remove the connection. Editing requires separate permission.</p>
             <label>Caregiver code<input name="code" required autoComplete="off" /></label>
             <button disabled={busy}>Grant access</button>
           </form>}
-        </section>
-        {view && <section aria-live="polite">
-          <h2>People known to {view.name}</h2>
-          {!view.people.length && <p>No people added yet.</p>}
-          {view.people.map(person => <article key={person.id}>
-            <strong>{person.full_name} · {person.relationship}</strong>
-            {person.memories.map((memory, index) => <p key={index}>{memory}</p>)}
-          </article>)}
         </section>}
       </>}
     </main>

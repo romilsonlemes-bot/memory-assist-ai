@@ -1,3 +1,4 @@
+import sharp from "sharp";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
@@ -62,6 +63,65 @@ test("account lifecycle and caregiver access", async t => {
   assert.equal((await profile(caregiver)).links[0].id, id);
   assert.equal((await request(people, 200, caregiver)).data.length, 1);
   assert.deepEqual((await request(memories, 200, caregiver)).data.memories, ["shared"]);
+  // Editing requires an explicit grant, even for an established read connection.
+  const manage = "/api/manage?assistedUserId=" + id;
+  const change = async (fields, status = 200, cookie = caregiver) => {
+    const body = new FormData();
+    for (const [key, value] of Object.entries(fields)) body.set(key, value);
+    const result = await fetch(base + manage, {
+      method: "POST", body, headers: { cookie, origin: base, "X-Memory-Assist": "manage" },
+    });
+    const data = await result.json();
+    assert.equal(result.status, status, JSON.stringify(data));
+    return data;
+  };
+  const permission = access => post(owner, "permission", { id: caregiverId, access });
+  const add = { action: "savePerson", name: "Taylor", relationship: "Sibling" };
+  await request(manage, 403, caregiver);
+  await change(add, 403);
+  await post(caregiver, "permission", { id: caregiverId, access: "edit" }, 403);
+  await permission("edit");
+  await change(add, 403, owner);
+  await change({ ...add, photo: new Blob(["invalid"]) }, 400);
+  const photo = new Blob([await sharp({
+    create: { width: 5, height: 5, channels: 3, background: "green" },
+  }).png().toBuffer()], { type: "image/png" });
+  const { id: personId } = await change({ ...add, photo });
+  const list = async () => (await request(manage, 200, caregiver)).data;
+  const record = async () => (await list()).find(p => p.id === personId);
+  const photoPath = (await record()).photo_url;
+  const image = await fetch(base + photoPath, { headers: { cookie: owner } });
+  assert.equal(image.headers.get("content-type"), "image/jpeg");
+  assert.equal(image.headers.get("cache-control"), "private, no-store");
+  await request(photoPath, 403, other);
+  await request(photoPath, 401);
+  await change({ ...add, personId, name: "Taylor Smith" });
+  assert.equal((await record()).full_name, "Taylor Smith");
+  const read = async () => (await request("/api/memories?personId=" + personId, 200, owner)).data.memories;
+  await change({ action: "saveMemory", personId, content: "Picnic" });
+  const [entry] = (await record()).entries;
+  assert.equal(entry.status, "pending");
+  assert.deepEqual(await read(), []);
+  const review = { action: "review", personId, memoryId: entry.id, content: entry.content, status: "approved" };
+  await change({ ...review, personId: person.id }, 404);
+  await change(review);
+  assert.deepEqual(await read(), ["Picnic"]);
+  await change({ ...review, action: "saveMemory", content: "Park" });
+  assert.deepEqual(await read(), []);
+  await change(review, 404);
+  await change({ ...review, content: "Park", status: "rejected" });
+  assert.equal((await record()).entries[0].status, "rejected");
+  assert.deepEqual(await read(), []);
+  await change({ action: "deleteMemory", personId, memoryId: entry.id });
+  assert.deepEqual((await record()).entries, []);
+  await permission("read");
+  await change({ action: "deletePerson", personId }, 403);
+  await request(manage, 403, caregiver);
+  await permission("edit");
+  await change({ ...add, personId, removePhoto: "on" });
+  await request(photoPath, 404, owner);
+  await change({ action: "deletePerson", personId });
+  assert.equal(await record(), undefined);
   await post(other, "unlink", { id: caregiverId }, 404);
   await post(owner, "unlink", { id: caregiverId });
   await request(memories, 403, caregiver);

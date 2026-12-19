@@ -61,9 +61,9 @@ export async function GET(request: NextRequest) {
   const caregiver = account.role === "caregiver";
   const links = await pool.query(
     caregiver
-      ? `SELECT a.assisted_user_id AS id, a.full_name FROM caregiver_links l
+      ? `SELECT a.assisted_user_id AS id, a.full_name, l.can_manage FROM caregiver_links l
          JOIN accounts a USING (assisted_user_id) WHERE l.caregiver_id=$1 ORDER BY a.full_name`
-      : `SELECT a.id, a.full_name FROM caregiver_links l
+      : `SELECT a.id, a.full_name, l.can_manage FROM caregiver_links l
          JOIN accounts a ON a.id=l.caregiver_id WHERE l.assisted_user_id=$1 ORDER BY a.full_name`,
     [caregiver ? account.id : account.assisted_user_id]
   );
@@ -93,6 +93,15 @@ export async function POST(request: NextRequest) {
 
     const account = await currentAccount(request);
     if (!account) return failure("Sign in first.", 401);
+    if (action === "permission") {
+      if (account.role !== "assisted") return failure("Only assisted users can change access.", 403);
+      if (!["edit", "read"].includes(input.access)) return failure("Invalid permission.");
+      const result = await pool.query(
+        "UPDATE caregiver_links SET can_manage=$1 WHERE assisted_user_id=$2 AND caregiver_id::text=$3",
+        [input.access === "edit", account.assisted_user_id, input.id]
+      );
+      return result.rowCount ? json({ ok: true }) : failure("Connection not found.", 404);
+    }
     if (action === "invite") {
       if (account.role !== "caregiver") return failure("Only caregivers can create codes.", 403);
       const code = randomBytes(16).toString("hex");

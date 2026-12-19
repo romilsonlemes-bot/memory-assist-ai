@@ -34,11 +34,30 @@ GET `/api/account` returns `account` and `links`. Signed-out visitors receive a 
 | logout | None | Revokes this session and clears the cookie |
 | invite | None | Caregiver creates a single-use code valid for 15 minutes |
 | link | code | Assisted user grants the issuing caregiver read access |
+| permission | id, access | Assisted user sets a linked caregiver to edit or read |
 | unlink | id | Either party removes a connection using its ID from links |
 
 Use role `assisted` or `caregiver`. Passwords are salted and hashed with scrypt. Session cookies are HTTP-only, SameSite=Lax and Secure in production. Serve production traffic over HTTPS. Bearer tokens cannot manage accounts or connections.
 
-Caregivers pass a linked profile ID as `assistedUserId` to both read APIs. Assisted users can only read their own data. Only approved memories are returned. Registration does not verify email ownership. Add email verification, password recovery and request throttling before public deployment.
+Caregivers pass a linked profile ID as `assistedUserId` to both read APIs. Assisted users can only read their own data. Only approved memories are returned by the people and memories endpoints. Registration does not verify email ownership. Add email verification, password recovery and request throttling before public deployment.
+
+## Caregiver dashboard API
+
+Reapply the schema above on existing databases. Existing links keep read access. Only the assisted user can change a link's `can_manage` flag via the account permission action.
+
+GET `/api/manage?assistedUserId=UUID` requires an editing caregiver session and lists people with all memory entries and their review status. POST to the same URL using multipart form data with the header `X-Memory-Assist: manage`. The server checks editing permission again before saving.
+
+| action | Form fields |
+| --- | --- |
+| savePerson | name, relationship, optional personId to edit, optional photo or removePhoto |
+| deletePerson | personId |
+| saveMemory | personId, content (up to 2,000 characters), optional memoryId to edit |
+| review | personId, memoryId, current content, status (approved or rejected) |
+| deleteMemory | personId, memoryId |
+
+New and edited memories start pending. Review requires matching content to avoid approving text that another caregiver changed. The UI filter **Pending review** shows people with pending entries.
+
+Photos accept still JPEG, PNG and WebP files up to 5 MiB and 25 megapixels. Sharp rotates and resizes each image to fit within 768 × 768 pixels and saves a JPEG without source metadata in PostgreSQL. GET `/api/photo?assistedUserId=UUID&personId=UUID` checks read access and disables caching. Include the database in backup and retention plans.
 
 ## Integration tests
 
