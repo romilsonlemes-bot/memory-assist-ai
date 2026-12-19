@@ -31,3 +31,9 @@ ON people(assisted_user_id);
 
 CREATE INDEX IF NOT EXISTS idx_memories_person
 ON memories(person_id);
+
+CREATE TABLE IF NOT EXISTS assisted_user_tokens (
+    token_hash BYTEA PRIMARY KEY,
+    assisted_user_id UUID NOT NULL REFERENCES assisted_users(id) ON DELETE CASCADE,
+    expires_at TIMESTAMPTZ NOT NULL DEFAULT (NOW() + INTERVAL '24 hours')
+);

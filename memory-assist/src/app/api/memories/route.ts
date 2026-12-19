@@ -1,16 +1,20 @@
+import { authenticate } from "@/lib/auth";
 import pool from "@/lib/db";
 
 export async function GET(request: Request) {
-  const personId = new URL(request.url).searchParams.get("personId");
-
-  if (!personId) {
-    return Response.json(
-      { error: "Person ID is required" },
-      { status: 400 }
-    );
-  }
-
   try {
+    const userId = await authenticate(request);
+    if (userId instanceof Response) return userId;
+
+    const personId = new URL(request.url).searchParams.get("personId");
+
+    if (!personId) {
+      return Response.json(
+        { error: "Person ID is required" },
+        { status: 400 }
+      );
+    }
+
     const result = await pool.query(`
       SELECT
         p.id,
@@ -31,7 +35,7 @@ export async function GET(request: Request) {
       GROUP BY p.id
     `, [
       personId,
-      "00000000-0000-4000-8000-000000000201"
+      userId
     ]);
 
     if (result.rows.length === 0) {

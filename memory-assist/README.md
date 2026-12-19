@@ -1,3 +1,26 @@
+# Memory Assist API
+
+Both GET /api/people and GET /api/memories?personId=UUID require a bearer token.
+The database assigns each token to one assisted user. Missing, expired or invalid
+credentials return 401. People outside that account return 404. Health is public.
+
+From memory-assist, configure .env from .env.example and start Docker Compose.
+For an existing database, apply the idempotent schema once. Fresh volumes load it automatically.
+
+    docker compose exec -T db sh -c 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < database/schema.sql
+
+As a database administrator, set USER_ID to the intended assisted_users.id.
+Issue a 24-hour token and use it locally with Bash.
+
+    TOKEN=$(docker compose exec -T db sh -c 'psql -XAtq -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v user_id="$1"' sh "$USER_ID" < database/issue-token.sql)
+    curl -H "Authorization: Bearer $TOKEN" http://localhost:3000/api/people
+    unset TOKEN
+
+Keep tokens private and use HTTPS outside localhost. To revoke all tokens for
+a user, run the following in psql with the actual UUID.
+
+    DELETE FROM assisted_user_tokens WHERE assisted_user_id = 'USER_UUID';
+
 This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
 
 ## Getting Started

@@ -1,7 +1,11 @@
+import { authenticate } from "@/lib/auth";
 import pool from "@/lib/db";
 
-export async function GET() {
+export async function GET(request: Request) {
   try {
+    const userId = await authenticate(request);
+    if (userId instanceof Response) return userId;
+
     const result = await pool.query(`
       SELECT
         p.id,
@@ -20,7 +24,7 @@ export async function GET() {
       WHERE p.assisted_user_id = $1
       GROUP BY p.id
       ORDER BY p.full_name
-    `, ["00000000-0000-4000-8000-000000000201"]);
+    `, [userId]);
 
     return Response.json(result.rows, {
       headers: { "Cache-Control": "no-store" }
