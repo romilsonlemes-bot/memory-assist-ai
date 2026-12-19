@@ -11,6 +11,8 @@ services:
       - postgres_data:/var/lib/postgresql/data
       - ./database/schema.sql:/docker-entrypoint-initdb.d/001-schema.sql:ro
       - ./database/seed.sql:/docker-entrypoint-initdb.d/002-seed.sql:ro
+      - ./database/face_embeddings.sql:/docker-entrypoint-initdb.d/003-face-embeddings.sql:ro
+      - ./database/memory_ai.sql:/docker-entrypoint-initdb.d/004-memory-ai.sql:ro
 
 volumes:
   postgres_data:
