@@ -120,3 +120,17 @@ Use consenting volunteers and fictional demonstration data only.
 The initial AI model downloads require internet access.
 Do not deploy the prototype publicly.
 
+
+## Updated Enrollment Workflow
+
+1. Start the application.
+2. Open http://localhost:3000/demo.
+3. Click Add Person.
+4. Register a new person or select an existing person.
+5. Upload consented reference photographs.
+6. Save Person.
+7. Return to the camera and start recognition.
+
+Facial embeddings are stored locally in PostgreSQL.
+No manual reference folders are required.
+
